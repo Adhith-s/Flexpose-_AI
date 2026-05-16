@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Camera Test</title>
+    <style>
+        body { background: #111; color: #0f0; font-family: monospace; padding: 20px; }
+        video { width: 640px; height: 480px; background: #222; border: 2px solid #0f0; }
+        #log { white-space: pre-wrap; margin-top: 20px; padding: 10px; background: #000; border: 1px solid #333; max-height: 400px; overflow-y: auto; }
+        button { padding: 15px 30px; font-size: 18px; background: #0f0; color: #000; border: none; cursor: pointer; margin: 10px 5px; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <h1>🔧 FLEXPOSE AI - Camera Diagnostic</h1>
+    <p>This page tests ONLY your camera. No AI, no complexity.</p>
+    
+    <div>
+        <button onclick="testBasic()">TEST 1: Basic Camera</button>
+        <button onclick="testExact()">TEST 2: Select Camera</button>
+        <button onclick="stopCamera()">STOP CAMERA</button>
+    </div>
+    
+    <br>
+    <video id="vid" autoplay playsinline muted></video>
+    
+    <div id="log">Waiting for test...\n</div>
+
+    <script>
+        const vid = document.getElementById('vid');
+        const log = document.getElementById('log');
+        let currentStream = null;
+
+        function addLog(msg) {
+            const time = new Date().toLocaleTimeString();
+            log.textContent += `[${time}] ${msg}\n`;
+            log.scrollTop = log.scrollHeight;
+            console.log(msg);
+        }
+
+        // Run diagnostics on load
+        window.onload = async () => {
+            addLog("=== SYSTEM CHECK ===");
+            addLog("Secure Context: " + window.isSecureContext);
+            addLog("Has mediaDevices: " + !!navigator.mediaDevices);
+            addLog("Has getUserMedia: " + !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia));
+            addLog("URL: " + window.location.href);
+            
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const cams = devices.filter(d => d.kind === 'videoinput');
+                addLog("Total devices: " + devices.length);
+                addLog("Video cameras: " + cams.length);
+                cams.forEach((cam, i) => {
+                    addLog(`  Camera ${i}: "${cam.label || 'unnamed'}" [${cam.deviceId.substring(0,8)}...]`);
+                });
+            } catch(e) {
+                addLog("ERROR enumerating: " + e.message);
+            }
+            addLog("=== READY ===");
+        };
+
+        async function testBasic() {
+            stopCamera();
+            addLog("--- TEST 1: Basic getUserMedia({video:true}) ---");
+            try {
+                addLog("Requesting stream...");
+                const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                addLog("SUCCESS! Got stream: " + stream.id);
+                
+                const track = stream.getVideoTracks()[0];
+                addLog("Track label: " + track.label);
+                addLog("Track state: " + track.readyState);
+                addLog("Track settings: " + JSON.stringify(track.getSettings()));
+                
+                vid.srcObject = stream;
+                currentStream = stream;
+                
+                vid.onloadedmetadata = () => {
+                    addLog("Video dimensions: " + vid.videoWidth + "x" + vid.videoHeight);
+                    addLog("Video playing: " + !vid.paused);
+                };
+                
+                await vid.play();
+                addLog("Video play() succeeded!");
+                
+            } catch(e) {
+                addLog("FAILED: " + e.name + ": " + e.message);
+            }
+        }
+
+        async function testExact() {
+            stopCamera();
+            addLog("--- TEST 2: Select specific camera ---");
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const cams = devices.filter(d => d.kind === 'videoinput');
+                
+                for (let i = 0; i < cams.length; i++) {
+                    addLog(`Trying camera ${i}: "${cams[i].label}"...`);
+                    try {
+                        const stream = await navigator.mediaDevices.getUserMedia({
+                            video: { deviceId: { exact: cams[i].deviceId } }
+                        });
+                        addLog("SUCCESS with camera " + i + "!");
+                        vid.srcObject = stream;
+                        currentStream = stream;
+                        await vid.play();
+                        addLog("Video playing!");
+                        return;
+                    } catch(e2) {
+                        addLog("Camera " + i + " failed: " + e2.name + ": " + e2.message);
+                    }
+                }
+                addLog("All cameras failed!");
+            } catch(e) {
+                addLog("FAILED: " + e.name + ": " + e.message);
+            }
+        }
+
+        function stopCamera() {
+            if (currentStream) {
+                currentStream.getTracks().forEach(t => t.stop());
+                currentStream = null;
+                vid.srcObject = null;
+                addLog("Camera stopped.");
+            }
+        }
+    </script>
+</body>
+</html>

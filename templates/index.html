@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FLEXPOSE AI - Posture Analyzer</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+    <!-- Cinematic Loader -->
+    <div id="cinematic-loader">
+        <video id="loader-video" src="/static/loader.mp4" autoplay loop muted playsinline></video>
+        <div class="loader-content">
+            <h1 class="glow-text loader-title">FLEXPOSE AI</h1>
+            <p class="loader-subtitle" id="loader-status">INITIALIZING AI ENGINE...</p>
+            <div class="progress-bar-container">
+                <div class="progress-bar" id="loader-progress"></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="container">
+        <!-- Sidebar for Stats -->
+        <div class="sidebar">
+            <h1 class="glow-text">FLEXPOSE AI</h1>
+            <p class="subtitle">Real-time AI Posture Analyzer</p>
+            
+            <div class="control-group">
+                <label>Select Exercise</label>
+                <select id="exerciseSelect">
+                    <option value="squat">Squats</option>
+                    <option value="pushup">Push-ups</option>
+                    <option value="bicep_curl">Bicep Curls</option>
+                </select>
+            </div>
+
+            <!-- PHOTO ANALYSIS SECTION -->
+            <div class="stat-card photo-upload-card">
+                <h3 class="stat-label">PHOTO ANALYSIS</h3>
+                <p class="photo-upload-subtitle">Upload a photo for instant posture correction</p>
+                <div class="upload-area" id="uploadArea">
+                    <div class="upload-icon">📸</div>
+                    <span class="upload-text" id="uploadText">Click or Drag Photo</span>
+                </div>
+                <input type="file" id="imageUpload" accept="image/*" style="display: none;">
+            </div>
+
+
+            
+            <!-- Posture status card -->
+            <div class="stat-card">
+                <h3 class="stat-label">Posture Status</h3>
+                <div id="status-text" class="stat-value" style="font-size: 0.95rem; color: #00ff88;">Waiting...</div>
+            </div>
+
+            <div class="stat-card">
+                <p class="stat-label">REPETITIONS</p>
+                <p class="stat-value" id="repCount">0</p>
+            </div>
+            
+            <div class="stat-card">
+                <p class="stat-label">FORM ACCURACY</p>
+                <p class="stat-value" id="accuracyScore">100%</p>
+            </div>
+
+            <!-- Coaching Tips -->
+            <div class="stat-card" id="coaching-tips-card" style="display: none;">
+                <p class="stat-label" style="color: #00f3ff;">💡 COACHING TIPS</p>
+                <ul id="suggestionsList" style="margin-top: 10px; padding-left: 20px; font-size: 0.75rem; color: #8892b0; line-height: 1.5; font-weight: 500;">
+                </ul>
+            </div>
+
+            <!-- Voice Coach & Dashboard Buttons -->
+            <div class="sidebar-actions">
+                <button id="voice-toggle" class="action-btn sidebar-btn" title="Toggle Voice Coach">
+                    🎙️ VOICE COACH
+                </button>
+                <button id="dashboard-toggle" class="action-btn sidebar-btn" title="View Session History">
+                    📊 DASHBOARD
+                </button>
+            </div>
+        </div>
+
+        <!-- Main Video Area -->
+        <div class="main-display" id="mainDisplay">
+            <!-- Confetti Canvas -->
+            <canvas id="confettiCanvas" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 100;"></canvas>
+            
+            <div class="video-wrapper" style="background: #0b1121; border-radius: 20px;">
+                <!-- Main Image View -->
+                <div id="image-feed" style="width: 100%; height: 100%; border-radius: 20px; display: flex; justify-content: center; align-items: center; overflow: hidden; position: relative;">
+                    <p id="placeholder-text" style="color: #5a6785; font-size: 1.5rem; font-weight: 700; letter-spacing: 2px;">UPLOAD A PHOTO TO START</p>
+                    <img id="uploaded-image-view" style="max-width: 100%; max-height: 100%; object-fit: contain; display: none;">
+                </div>
+                
+                <!-- 3D Human Model Container -->
+                <div id="three-container" style="position: absolute; bottom: 20px; left: 20px; width: 300px; height: 300px; z-index: 10; border-radius: 15px; background: rgba(5, 10, 20, 0.6); backdrop-filter: blur(5px); border: 1px solid rgba(0, 243, 255, 0.2); overflow: hidden;"></div>
+                
+                <!-- Live Angle Gauge -->
+                <div class="angle-gauge-container">
+                    <svg class="angle-gauge" viewBox="0 0 100 100">
+                        <path class="gauge-bg" d="M 15,85 A 45,45 0 1,1 85,85" fill="none" stroke-width="10" stroke-linecap="round"/>
+                        <path class="gauge-fill" id="gaugeFill" d="M 15,85 A 45,45 0 1,1 85,85" fill="none" stroke-width="10" stroke-linecap="round"/>
+                    </svg>
+                    <div class="gauge-text">
+                        <span id="gaugeValue">0</span>°
+                    </div>
+                </div>
+
+                <!-- Voice Coach Notification -->
+                <div id="voice-notification" class="voice-notification hidden">
+                    <span id="voice-text"></span>
+                </div>
+
+                <!-- Visual Session Filmstrip -->
+                <div class="filmstrip-container" id="filmstrip">
+                    <!-- Thumbnails will be injected here -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Session Dashboard Modal -->
+    <div id="dashboard-modal" class="dashboard-modal hidden">
+        <div class="dashboard-content">
+            <div class="dashboard-header">
+                <h2 class="glow-text" style="font-size: 1.8rem;">SESSION DASHBOARD</h2>
+                <button id="dashboard-close" class="close-btn">&times;</button>
+            </div>
+
+            <!-- Current Session Summary -->
+            <div class="dashboard-section">
+                <h3 class="section-title">CURRENT SESSION</h3>
+                <div class="dashboard-grid">
+                    <div class="dash-card">
+                        <p class="dash-label">TOTAL REPS</p>
+                        <p class="dash-value" id="dash-total-reps">0</p>
+                    </div>
+                    <div class="dash-card">
+                        <p class="dash-label">DURATION</p>
+                        <p class="dash-value" id="dash-duration">00:00</p>
+                    </div>
+                    <div class="dash-card">
+                        <p class="dash-label">ACCURACY</p>
+                        <p class="dash-value" id="dash-accuracy">100%</p>
+                    </div>
+                    <div class="dash-card">
+                        <p class="dash-label">CALORIES</p>
+                        <p class="dash-value" id="dash-calories">0</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Past Sessions -->
+            <div class="dashboard-section">
+                <h3 class="section-title">PAST SESSIONS</h3>
+                <div id="session-history" class="session-history">
+                    <p class="empty-history">No previous sessions recorded yet.</p>
+                </div>
+            </div>
+
+            <button id="save-session-btn" class="action-btn" style="width: 100%; margin-top: 15px;">
+                💾 SAVE SESSION
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // ===== EXERCISE SELECTION =====
+        const exerciseSelect = document.getElementById('exerciseSelect');
+        exerciseSelect.addEventListener('change', async (e) => {
+            const exercise = e.target.value;
+            await fetch('/set_exercise', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ exercise })
+            });
+            document.getElementById('repCount').innerText = '0';
+        });
+
+        // ===== PHOTO UPLOAD & ANALYSIS =====
+        const uploadArea = document.getElementById('uploadArea');
+        const uploadText = document.getElementById('uploadText');
+        const imageInput = document.getElementById('imageUpload');
+
+        uploadArea.addEventListener('click', () => imageInput.click());
+
+        // Drag and Drop support
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.classList.add('dragover');
+            uploadText.innerText = 'Drop Photo Here';
+        });
+
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.classList.remove('dragover');
+            uploadText.innerText = 'Click or Drag Photo';
+        });
+
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove('dragover');
+            uploadText.innerText = 'Click or Drag Photo';
+            if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                imageInput.files = e.dataTransfer.files;
+                handleImageUpload(imageInput.files[0]);
+            }
+        });
+
+        imageInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files.length > 0) {
+                handleImageUpload(e.target.files[0]);
+            }
+        });
+
+        const placeholderText = document.getElementById('placeholder-text');
+        const uploadedImageView = document.getElementById('uploaded-image-view');
+
+        async function handleImageUpload(file) {
+            if (!file) return;
+
+            const formData = new FormData();
+            formData.append('image', file);
+            formData.append('exercise', exerciseSelect.value);
+
+            // Show loading status
+            uploadText.innerText = '⌛ ANALYZING...';
+            uploadArea.style.pointerEvents = 'none';
+
+            try {
+                const response = await fetch('/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await response.json();
+
+                if (data.status === 'success') {
+                    // Update Main Image View
+                    uploadedImageView.src = 'data:image/jpeg;base64,' + data.image;
+                    uploadedImageView.style.display = 'block';
+                    placeholderText.style.display = 'none';
+                    
+                    // Update Angle Gauge
+                    gaugeValue.innerText = data.angle;
+                    const percent = Math.min(Math.max(data.angle / 180, 0), 1);
+                    const arcLength = 220; 
+                    gaugeFill.style.strokeDasharray = `${percent * arcLength}, 300`;
+                    gaugeFill.style.stroke = data.color;
+                    gaugeValue.style.color = data.color;
+
+                    // Update Status
+                    statusText.innerText = data.feedback;
+                    statusText.style.color = data.color;
+                    statusText.style.textShadow = `0 0 15px ${data.color}88`;
+
+                    // Update Coaching Tips
+                    const coachingCard = document.getElementById('coaching-tips-card');
+                    const suggestionsList = document.getElementById('suggestionsList');
+                    if (data.suggestions && data.suggestions.length > 0) {
+                        coachingCard.style.display = 'block';
+                        suggestionsList.innerHTML = '';
+                        data.suggestions.forEach(tip => {
+                            const li = document.createElement('li');
+                            li.innerText = tip;
+                            li.style.marginBottom = '5px';
+                            suggestionsList.appendChild(li);
+                        });
+                    } else {
+                        coachingCard.style.display = 'none';
+                    }
+
+                    // Update 3D Model
+                    if (data.landmarks_3d && data.landmarks_3d.length > 0) {
+                        update3DModel(data.landmarks_3d, data.color, data.ideal_landmarks_3d);
+                    }
+
+                    // Update Reps (increment logic simulated for static image if needed)
+                    currentReps += 1; // Arbitrary increment for demonstration on image upload
+                    repCountEl.innerText = currentReps;
+                    dashTotalReps.innerText = currentReps;
+                    fireConfetti();
+                    
+                    // Add to Filmstrip
+                    const thumb = document.createElement('img');
+                    thumb.src = 'data:image/jpeg;base64,' + data.image;
+                    thumb.className = 'filmstrip-thumb';
+                    thumb.onclick = () => {
+                        // Restore state when clicking a thumbnail
+                        uploadedImageView.src = thumb.src;
+                        gaugeValue.innerText = data.angle;
+                        statusText.innerText = data.feedback;
+                        update3DModel(data.landmarks_3d, data.color, data.ideal_landmarks_3d);
+                        
+                        const percent = Math.min(Math.max(data.angle / 180, 0), 1);
+                        gaugeFill.style.strokeDasharray = `${percent * 220}, 300`;
+                        gaugeFill.style.stroke = data.color;
+                        gaugeValue.style.color = data.color;
+                        statusText.style.color = data.color;
+                        statusText.style.textShadow = `0 0 15px ${data.color}88`;
+
+                        // Restore Coaching Tips
+                        const coachingCard = document.getElementById('coaching-tips-card');
+                        const suggestionsList = document.getElementById('suggestionsList');
+                        if (data.suggestions && data.suggestions.length > 0) {
+                            coachingCard.style.display = 'block';
+                            suggestionsList.innerHTML = '';
+                            data.suggestions.forEach(tip => {
+                                const li = document.createElement('li');
+                                li.innerText = tip;
+                                li.style.marginBottom = '5px';
+                                suggestionsList.appendChild(li);
+                            });
+                        } else {
+                            coachingCard.style.display = 'none';
+                        }
+                    };
+                    document.getElementById('filmstrip').prepend(thumb);
+                } else {
+                    alert('Error: ' + (data.error || 'Failed to analyze image'));
+                }
+            } catch (err) {
+                console.error(err);
+                alert('Connection error. Is the server running?');
+            } finally {
+                uploadText.innerText = 'Click or Drag Photo';
+                uploadArea.style.pointerEvents = 'auto';
+                imageInput.value = ''; // Reset input
+            }
+        }
+
+        // ===== STATS UPDATER & GAMIFICATION =====
+        const gaugeValue = document.getElementById('gaugeValue');
+        const gaugeFill = document.getElementById('gaugeFill');
+        const repCountEl = document.getElementById('repCount');
+        const statusText = document.getElementById('status-text');
+        const dashTotalReps = document.getElementById('dash-total-reps');
+        let currentReps = 0;
+
+        // Confetti Logic
+        const canvas = document.getElementById('confettiCanvas');
+        const ctx = canvas.getContext('2d');
+        function resizeCanvas() {
+            const rect = document.getElementById('mainDisplay').getBoundingClientRect();
+            canvas.width = rect.width;
+            canvas.height = rect.height;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        let particles = [];
+
+        function fireConfetti() {
+            for (let i = 0; i < 60; i++) {
+                particles.push({
+                    x: canvas.width / 2,
+                    y: canvas.height / 2,
+                    r: Math.random() * 6 + 2,
+                    dx: Math.random() * 14 - 7,
+                    dy: Math.random() * -12 - 5,
+                    color: ['#00ff88', '#00f3ff', '#ff0055', '#ffcc00'][Math.floor(Math.random() * 4)]
+                });
+            }
+        }
+
+        function animateConfetti() {
+            requestAnimationFrame(animateConfetti);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            particles.forEach((p, index) => {
+                p.x += p.dx;
+                p.y += p.dy;
+                p.dy += 0.3; // gravity
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                ctx.fillStyle = p.color;
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = p.color;
+                ctx.fill();
+                if (p.y > canvas.height) particles.splice(index, 1);
+            });
+        }
+        animateConfetti();
+
+        // ===== 3D HUMAN SKELETON (THREE.JS) =====
+        const threeContainer = document.getElementById('three-container');
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 1000);
+        camera.position.z = 2.5;
+        camera.position.y = -0.3;
+
+        const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+        renderer.setSize(300, 300);
+        threeContainer.appendChild(renderer.domElement);
+
+        // Add Interactive OrbitControls
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+
+        const material = new THREE.MeshBasicMaterial({ color: 0x00f3ff });
+        const lineMaterial = new THREE.LineBasicMaterial({ color: 0x00f3ff, linewidth: 2 });
+        
+        // Ghost skeleton materials (translucent green for ideal posture)
+        const idealMaterial = new THREE.MeshBasicMaterial({ color: 0x00ff88, transparent: true, opacity: 0.5 });
+        const idealLineMaterial = new THREE.LineBasicMaterial({ color: 0x00ff88, transparent: true, opacity: 0.5, linewidth: 2 });
+
+        const spheres = [];
+        const idealSpheres = [];
+        const actualPositions = [];
+        const idealTargetPositions = [];
+        for(let i=0; i<33; i++) {
+            const geometry = new THREE.SphereGeometry(0.03, 16, 16);
+            
+            // Actual skeleton sphere
+            const sphere = new THREE.Mesh(geometry, material);
+            scene.add(sphere);
+            spheres.push(sphere);
+
+            // Ideal skeleton sphere
+            const idealSphere = new THREE.Mesh(geometry, idealMaterial);
+            scene.add(idealSphere);
+            idealSpheres.push(idealSphere);
+
+            actualPositions.push(new THREE.Vector3());
+            idealTargetPositions.push(new THREE.Vector3());
+        }
+
+        const bonesGroup = new THREE.Group();
+        const idealBonesGroup = new THREE.Group();
+        scene.add(bonesGroup);
+        scene.add(idealBonesGroup);
+
+        const POSE_CONNECTIONS = [
+            [0,1],[1,2],[2,3],[3,7],[0,4],[4,5],[5,6],[6,8],
+            [9,10],[11,12],[11,13],[13,15],[15,17],[15,19],[15,21],
+            [12,14],[14,16],[16,18],[16,20],[16,22],
+            [11,23],[12,24],[23,24],[23,25],[24,26],[25,27],[26,28],
+            [27,29],[28,30],[29,31],[30,32],[27,31],[28,32]
+        ];
+
+        let animationTime = 0;
+        function render3D() {
+            requestAnimationFrame(render3D);
+            controls.update(); // Update interactive controls
+
+            // Animate Ghost Skeleton to demonstrate the correction
+            animationTime += 0.05;
+            const factor = (Math.sin(animationTime) + 1) / 2; // Oscillates 0 to 1
+
+            for(let i=0; i<33; i++) {
+                if (idealSpheres[i].visible) {
+                    idealSpheres[i].position.lerpVectors(actualPositions[i], idealTargetPositions[i], factor);
+                }
+            }
+
+            // Update Ghost Skeleton Lines dynamically
+            if (idealBonesGroup.children.length > 0) {
+                const idealPoints = [];
+                POSE_CONNECTIONS.forEach(conn => {
+                    if (idealSpheres[conn[0]].visible && idealSpheres[conn[1]].visible) {
+                        idealPoints.push(idealSpheres[conn[0]].position);
+                        idealPoints.push(idealSpheres[conn[1]].position);
+                    }
+                });
+                idealBonesGroup.children[0].geometry.setFromPoints(idealPoints);
+            }
+
+            renderer.render(scene, camera);
+        }
+        render3D();
+
+        function update3DModel(landmarks, hexColor, idealLandmarks = []) {
+            if(!landmarks || landmarks.length === 0) return;
+            
+            const color = new THREE.Color(hexColor);
+            material.color = color;
+            lineMaterial.color = color;
+
+            // Center the model roughly around the hips
+            const cx = (landmarks[23].x + landmarks[24].x) / 2;
+            const cy = (landmarks[23].y + landmarks[24].y) / 2;
+            const cz = (landmarks[23].z + landmarks[24].z) / 2;
+
+            for(let i=0; i<33; i++) {
+                if(i < landmarks.length) {
+                    spheres[i].position.set(
+                        -(landmarks[i].x - cx) * 2,
+                        -(landmarks[i].y - cy) * 2,
+                        -(landmarks[i].z - cz) * 2
+                    );
+                    spheres[i].visible = true;
+                    actualPositions[i].copy(spheres[i].position);
+                }
+                
+                // Update ideal skeleton if provided
+                if (idealLandmarks && i < idealLandmarks.length) {
+                    idealTargetPositions[i].set(
+                        -(idealLandmarks[i].x - cx) * 2,
+                        -(idealLandmarks[i].y - cy) * 2,
+                        -(idealLandmarks[i].z - cz) * 2
+                    );
+                    idealSpheres[i].visible = true;
+                } else {
+                    idealSpheres[i].visible = false;
+                    idealTargetPositions[i].copy(actualPositions[i]);
+                }
+            }
+
+            while(bonesGroup.children.length > 0) { bonesGroup.remove(bonesGroup.children[0]); }
+            while(idealBonesGroup.children.length > 0) { idealBonesGroup.remove(idealBonesGroup.children[0]); }
+            
+            const points = [];
+            const idealPoints = [];
+            
+            POSE_CONNECTIONS.forEach(conn => {
+                if(conn[0] < landmarks.length && conn[1] < landmarks.length) {
+                    points.push(spheres[conn[0]].position);
+                    points.push(spheres[conn[1]].position);
+                }
+                if(idealLandmarks && idealLandmarks.length > 0 && conn[0] < idealLandmarks.length && conn[1] < idealLandmarks.length) {
+                    idealPoints.push(idealSpheres[conn[0]].position);
+                    idealPoints.push(idealSpheres[conn[1]].position);
+                }
+            });
+            
+            const lineGeometry = new THREE.BufferGeometry().setFromPoints(points);
+            const lines = new THREE.LineSegments(lineGeometry, lineMaterial);
+            bonesGroup.add(lines);
+
+            if (idealPoints.length > 0) {
+                const idealLineGeometry = new THREE.BufferGeometry().setFromPoints(idealPoints);
+                const idealLines = new THREE.LineSegments(idealLineGeometry, idealLineMaterial);
+                idealBonesGroup.add(idealLines);
+            }
+        }
+
+        // Polling removed since it's purely image-based now.
+
+
+
+        // ===== LOADER =====
+        const loaderContainer = document.getElementById('cinematic-loader');
+        const loaderProgress = document.getElementById('loader-progress');
+        const loaderStatus = document.getElementById('loader-status');
+
+        if (loaderProgress) loaderProgress.style.width = "100%";
+        if (loaderStatus) loaderStatus.innerText = "AI ENGINE READY";
+
+        setTimeout(() => {
+            if (loaderContainer) {
+                loaderContainer.style.opacity = '0';
+                setTimeout(() => { loaderContainer.style.display = 'none'; }, 1500);
+            }
+        }, 3000);
+
+        // ===== DASHBOARD =====
+        const dashboardToggle = document.getElementById('dashboard-toggle');
+        const dashboardModal = document.getElementById('dashboard-modal');
+        const dashboardClose = document.getElementById('dashboard-close');
+
+        dashboardToggle.addEventListener('click', () => {
+            dashboardModal.classList.toggle('hidden');
+        });
+        dashboardClose.addEventListener('click', () => {
+            dashboardModal.classList.add('hidden');
+        });
+
+        // ===== VOICE COACH =====
+        let voiceEnabled = false;
+        const voiceToggle = document.getElementById('voice-toggle');
+        const voiceNotification = document.getElementById('voice-notification');
+        const voiceText = document.getElementById('voice-text');
+
+        voiceToggle.addEventListener('click', () => {
+            voiceEnabled = !voiceEnabled;
+            voiceToggle.style.borderColor = voiceEnabled ? '#00ff88' : '';
+            
+            voiceNotification.classList.remove('hidden');
+            voiceText.innerText = voiceEnabled ? '🎙️ Voice coach activated' : '🔇 Voice coach off';
+            setTimeout(() => voiceNotification.classList.add('hidden'), 2000);
+        });
+        // ===== SESSION SAVING & LOADING =====
+        const saveSessionBtn = document.getElementById('save-session-btn');
+        const sessionHistoryContainer = document.getElementById('session-history');
+
+        async function loadSessions() {
+            try {
+                const res = await fetch('/get_sessions');
+                const data = await res.json();
+                if (data.status === 'success' && data.sessions.length > 0) {
+                    sessionHistoryContainer.innerHTML = '';
+                    data.sessions.forEach(s => {
+                        const div = document.createElement('div');
+                        div.className = 'history-item';
+                        div.innerHTML = `
+                            <div>
+                                <strong>${s.exercise}</strong>
+                                <div class="history-date">${s.date}</div>
+                            </div>
+                            <div class="history-stats">
+                                <span>${s.reps} REPS</span>
+                                <span>${s.accuracy}</span>
+                            </div>
+                        `;
+                        sessionHistoryContainer.appendChild(div);
+                    });
+                }
+            } catch(e) { console.error(e); }
+        }
+
+        saveSessionBtn.addEventListener('click', async () => {
+            saveSessionBtn.innerText = '⌛ SAVING...';
+            try {
+                await fetch('/save_session', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        exercise: exerciseSelect.value,
+                        reps: currentReps,
+                        accuracy: document.getElementById('accuracyScore').innerText,
+                        calories: Math.floor(currentReps * 0.5) // basic mock formula
+                    })
+                });
+                saveSessionBtn.innerText = '✅ SAVED!';
+                setTimeout(() => saveSessionBtn.innerText = '💾 SAVE SESSION', 2000);
+                loadSessions();
+            } catch(e) {
+                saveSessionBtn.innerText = '❌ ERROR';
+                setTimeout(() => saveSessionBtn.innerText = '💾 SAVE SESSION', 2000);
+            }
+        });
+
+        // Load history on start
+        loadSessions();
+    </script>
+</body>
+</html>
